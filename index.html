@@ -380,6 +380,7 @@
 (() => {
   'use strict';
   const WA_NUMBER = '996707387144';
+  const CRM_URL = 'https://script.google.com/macros/s/AKfycbw54M6pYdmGLy-waqLUmWPPbldCqxCvI-XwpEOjeHI4ZiKe2NCxGDYuloAv3yMPwhRi/exec';
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
   const motionAllowed = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -609,7 +610,7 @@
     ];
     // Capture only campaign tags — never include personal user data in analytics URLs.
     const params = new URLSearchParams(location.search);
-    const utms = ['utm_source','utm_medium','utm_campaign'].map(k => params.get(k) ? `${k}: ${params.get(k).slice(0,100)}` : '').filter(Boolean);
+    const utms = ['utm_source','utm_medium','utm_campaign','utm_term','utm_content'].map(k => params.get(k) ? `${k}: ${params.get(k).slice(0,100)}` : '').filter(Boolean);
     if (utms.length) lines.push(`Источник: ${utms.join(' | ')}`);
     const url = `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(lines.join('\n'))}`;
     // Only count a validated form proceeding to WhatsApp, not page views or modal opens.
@@ -619,8 +620,17 @@
     form.dataset.submitting = 'true';
     const submitButton = $('[type="submit"]', form);
     if (submitButton) submitButton.disabled = true;
+    // Send the lead straight to the CRM sheet (Google Apps Script), even if WhatsApp is never sent.
+    const leadId = 'lead_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
     try {
-      if (typeof window.fbq === 'function') window.fbq('track', 'Lead', { content_name: 'Запрос встречи с медицинским маркетологом' });
+      if (CRM_URL) {
+        const payload = { event_id: leadId, name, clinic, phone, role, team, marketing, goal, page: location.href.split('?')[0], fbclid: params.get('fbclid') || '' };
+        ['utm_source','utm_medium','utm_campaign','utm_term','utm_content','utm_id','ad_id'].forEach(k => { if (params.get(k)) payload[k] = params.get(k).slice(0, 100); });
+        fetch(CRM_URL, { method: 'POST', mode: 'no-cors', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
+      }
+    } catch (e) { /* never block the WhatsApp redirect */ }
+    try {
+      if (typeof window.fbq === 'function') window.fbq('track', 'Lead', { content_name: 'Запрос встречи с медицинским маркетологом' }, { eventID: leadId });
     } catch (e) { /* ad blockers must never prevent the WhatsApp redirect */ }
     // Give the analytics request an opportunity to leave before same-tab navigation.
     window.setTimeout(() => window.location.assign(url), 320);
